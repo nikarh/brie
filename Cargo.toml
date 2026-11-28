@@ -46,7 +46,7 @@ pretty_assertions = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 png = "0.18"
 shellexpand = "3"
-notify = "8"
+notify = "9"
 steam_shortcuts_util = "1"
 
 [profile.release]
