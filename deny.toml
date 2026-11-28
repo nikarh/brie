@@ -22,6 +22,7 @@ allow = [
     "MIT",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
     "BSD-3-Clause",
     "Unicode-3.0",
     "MPL-2.0",
@@ -44,6 +45,7 @@ allow-wildcard-paths = true
 skip = [
     { name = "getrandom", version = "0.2.17", reason = "ring has not updated to getrandom 0.4" },
     { name = "miniz_oxide", version = "0.8.9", reason = "png has not updated to miniz_oxide 0.9" },
+    { name = "syn", version = "2.0.119", reason = "zeroize_derive (via zip) has not updated to syn 3" },
 ]
 
 [sources]
