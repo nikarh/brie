@@ -1,4 +1,8 @@
-use std::{borrow::Cow, io, sync::OnceLock};
+use std::{
+    borrow::Cow,
+    io,
+    sync::{Arc, OnceLock},
+};
 
 use indicatif::{MultiProgress, ProgressBar, ProgressFinish, ProgressState, ProgressStyle};
 
@@ -12,8 +16,15 @@ pub fn mp() -> &'static MultiProgress {
 pub fn ureq() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
+        // aws-lc-rs: ring, ureq's default, has no post-quantum key exchange.
+        let tls = ureq::tls::TlsConfig::builder()
+            .unversioned_rustls_crypto_provider(Arc::new(
+                rustls::crypto::aws_lc_rs::default_provider(),
+            ))
+            .build();
         ureq::Agent::config_builder()
             .user_agent(USER_AGENT_HEADER)
+            .tls_config(tls)
             .build()
             .into()
     })

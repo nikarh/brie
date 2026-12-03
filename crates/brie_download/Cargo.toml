@@ -16,6 +16,7 @@ categories.workspace = true
 indicatif.workspace = true
 ureq.workspace = true
 thiserror.workspace = true
+rustls.workspace = true
 
 [lints]
 workspace = true
