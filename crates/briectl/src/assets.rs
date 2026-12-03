@@ -409,6 +409,7 @@ mod tests {
     const TOKEN: &str = "82e919fd236407ddbf5012fdb1b13126";
 
     #[test]
+    #[ignore = "goes to the internet, fails whenever SteamGridDB does"]
     pub fn test_autocomplete() {
         let res = autocomplete(TOKEN, "The witcher 3").unwrap();
         assert_eq!(res, Some(4265));
