@@ -1,0 +1,60 @@
+name: Create a release PR
+
+# Bumps the workspace version in Cargo.toml, adds the release to CHANGELOG.md and opens a "Release vX.Y.Z" pull request with the release
+# notes. Merging it releases (the Release workflow).
+
+permissions:
+  pull-requests: write
+  contents: write
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: choice
+        description: Version update
+        options:
+          - patch
+          - minor
+          - major
+
+jobs:
+  release-pr:
+    runs-on: ubuntu-24.04
+    environment: release
+    steps:
+      - name: Generate GitHub token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: generate-token
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ steps.generate-token.outputs.token }}
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: git-cliff
+      - run: rustup toolchain install
+      - id: bump
+        name: Update version
+        run: echo "version=$(scripts/bump-version.sh ${{ inputs.version }})" >> "$GITHUB_OUTPUT"
+      - name: Update changelog
+        env:
+          GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: |
+          # Prepended: the entries of releases before v0.0.17 were written with another configuration.
+          git cliff --tag "v${{ steps.bump.outputs.version }}" --unreleased --prepend CHANGELOG.md
+          git cliff --tag "v${{ steps.bump.outputs.version }}" --unreleased --strip all -o "$RUNNER_TEMP/notes.md"
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.generate-token.outputs.token }}
+          title: Release v${{ steps.bump.outputs.version }}
+          commit-message: Release v${{ steps.bump.outputs.version }}
+          body-path: ${{ runner.temp }}/notes.md
+          branch: release
+          labels: release
+          delete-branch: true

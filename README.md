@@ -1,7 +1,7 @@
 # 🧀 Brie
 
 [![MIT/Apache 2.0](https://img.shields.io/badge/license-MIT%2FApache-blue.svg)](https://github.com/nikarh/brie#license)
-[![GitHub Workflow Status (with event)](https://img.shields.io/github/actions/workflow/status/nikarh/brie/main.yaml)](https://github.com/nikarh/brie/actions/workflows/main.yaml)
+[![CI](https://img.shields.io/github/actions/workflow/status/nikarh/brie/ci.yml?branch=main)](https://github.com/nikarh/brie/actions/workflows/ci.yml)
 [![Current Release](https://img.shields.io/github/release/nikarh/brie.svg)](https://github.com/nikarh/brie/releases)
 [![Release RSS Feed](https://img.shields.io/badge/rss-releases-ffa500?logo=rss)](https://github.com/nikarh/brie/releases.atom)
 [![Main Commits RSS Feed](https://img.shields.io/badge/rss-commits-ffa500?logo=rss)](https://github.com/nikarh/brie/commits/main.atom)
@@ -61,6 +61,24 @@ The project provides two CLI tools.
 - Add units to the [Sunshine] configuration file
 - Add units to [Steam] as anon-Steam games
 
+
+## Installing
+
+Every [release](https://github.com/nikarh/brie/releases) has `brie-x86_64-unknown-linux-gnu.tar.gz`, with `brie`,
+`briectl`, the README, the changelog and the licenses, built for x86_64 Linux with glibc 2.35 or newer. The `latest`
+pre-release has the newest build of `main`. `SHA256SUMS.asc` signs the checksums of the files:
+
+```sh
+base=https://github.com/nikarh/brie/releases/latest/download
+curl -fL -O "$base/brie-x86_64-unknown-linux-gnu.tar.gz" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
+curl -fL https://raw.githubusercontent.com/nikarh/brie/main/docs/signing-key.asc | gpg --import
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+tar -xzf brie-x86_64-unknown-linux-gnu.tar.gz brie briectl
+```
+
+The signing key is "brie releases", `6719C1E008AC99DBA9F4E2889D7564BBC3144932`. Releases up to 0.0.16 have the version
+in the file name and aren't signed.
 
 ## Paths
 

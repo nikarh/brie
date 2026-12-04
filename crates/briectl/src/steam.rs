@@ -153,13 +153,11 @@ impl ImageKind {
 }
 
 fn ls(path: &Path) -> Vec<PathBuf> {
-    path.read_dir()
-        .map(|r| {
-            r.filter_map(Result::ok)
-                .map(|r| r.path())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default()
+    path.read_dir().map_or_default(|r| {
+        r.filter_map(Result::ok)
+            .map(|r| r.path())
+            .collect::<Vec<_>>()
+    })
 }
 
 fn copy_images(grid_path: &Path, app_id: u32, images: &Images) -> Result<(), Error> {
