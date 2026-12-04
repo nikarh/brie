@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.0.16] - 2026-12-04
+### Details
+#### Changed
+- Bump the cargo-minor-patch group with 3 updates (#48) by @dependabot[bot] in #48
+- Let Dependabot bump transitive cargo dependencies by @nikarh
+- Bump the cargo-minor-patch group with 19 updates (#49) by @dependabot[bot] in #49
+- Bump typed-path from 0.12.3 to 0.12.4 (#50) by @dependabot[bot] in #50
+- Drop stale webpki clarify and unused BSL-1.0 by @nikarh
+- Bump the cargo-minor-patch group with 9 updates (#51) by @dependabot[bot] in #51
+- Give create-github-app-token the app's client ID (#52) by @nikarh in #52
+- Bump the cargo-minor-patch group with 17 updates (#53) by @dependabot[bot] in #53
+- Bump the cargo-minor-patch group across 1 directory with 28 updates (#55) by @dependabot[bot] in #55
+- Bump nix from 0.31.3 to 0.32.0 (#57) by @dependabot[bot] in #57
+- Notify 9 by @nikarh
+
+#### Fixed
+- Update the Rust dependencies, cookie 0.18.3 for RUSTSEC-2026-0594 by @nikarh
+- Skip the SteamGridDB autocomplete test by default by @nikarh
+- Use aws-lc-rs for rustls's cryptography instead of ring by @nikarh
+
+
 ## [0.0.15] - 2026-10-14
 ### Details
 #### Changed
