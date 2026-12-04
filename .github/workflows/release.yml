@@ -1,7 +1,8 @@
 name: Release
 
-# Runs from main rather than on the release PR being closed, since the `release`
-# environment only allows deployments from the main and release branches.
+# Tags a merged release PR and creates its GitHub release; Publish then builds, signs and uploads the files.
+# Runs from main rather than on the release PR being closed, since the `release` environment only allows deployments
+# from the main and release branches.
 on:
   push:
     branches:
@@ -12,16 +13,16 @@ on:
         description: Release PR merge commit to release (defaults to the tip of the branch)
         required: false
 
-env:
-  COMMIT: ${{ inputs.commit || github.sha }}
-
 permissions:
   contents: read
   pull-requests: read
 
+env:
+  COMMIT: ${{ inputs.commit || github.sha }}
+
 jobs:
   create-release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: release
     if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release v')
     steps:
@@ -41,23 +42,23 @@ jobs:
           echo "tag=$(awk '{print $2}' <<<"$title")" >> "$GITHUB_OUTPUT"
           jq -r '.body // ""' <<<"$pr" > "$RUNNER_TEMP/body.md"
       - name: Generate GitHub token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: generate-token
         with:
           client-id: ${{ secrets.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          permission-contents: write
       - name: Checkout Code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Push a new tag
-        uses: mathieudutour/github-tag-action@v7
+        uses: mathieudutour/github-tag-action@af99e60ce8132224b8e6ebab5023449fe256ed46 # v7.0.0
         with:
           github_token: ${{ steps.generate-token.outputs.token }}
           commit_sha: ${{ env.COMMIT }}
           custom_tag: ${{ steps.pr.outputs.tag }}
           tag_prefix: ""
+      # Published with the app token so the Publish workflow runs.
       - name: Create a GitHub release
-        uses: ncipollo/release-action@v1
+        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
         with:
           tag: ${{ steps.pr.outputs.tag }}
           commit: ${{ env.COMMIT }}
