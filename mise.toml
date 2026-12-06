@@ -38,5 +38,7 @@ run = "cargo build --locked --release"
 
 [tasks.package]
 description = "The release archive, built with zig for glibc 2.28 or later, in out/"
-tools = { zig = "0.17.1", "github:rust-cross/cargo-zigbuild" = "0.24.1" }
+# cargo-auditable embeds the list of crates in the executables, for `cargo audit bin` and SBOM scanners; syft writes
+# the archive's SBOM (SPDX) from it.
+tools = { zig = "0.17.1", "github:rust-cross/cargo-zigbuild" = "0.24.1", "github:rust-secure-code/cargo-auditable" = "0.7.8", syft = "1.57.2" }
 run = "scripts/package.sh"

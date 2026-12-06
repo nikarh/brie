@@ -9,8 +9,10 @@
    If it didn't run, start it by hand with the merge commit (Actions → Release → Run workflow).
 3. The **Publish** workflow builds `brie` and `briectl` for x86_64 Linux with `mise run package` (zig, for glibc 2.28,
    so they run on RHEL/Alma/Rocky 8, Debian 10, Ubuntu 18.10 and newer; it fails if a binary needs a newer glibc or
-   any library beyond glibc's), packs them in one archive, writes `SHA256SUMS` and its GPG signature, and uploads
-   everything to the release. CI builds and checks the same archive on every pull request.
+   any library beyond glibc's; cargo-auditable embeds the list of crates in each binary), packs them in one archive,
+   writes the archive's SBOM with Syft, signs GitHub attestations of the archive's provenance and SBOM, writes
+   `SHA256SUMS` and its GPG signature, and uploads everything to the release.
+   CI builds and checks the same archive on every pull request.
 
 Every push to `main` also updates the `latest` pre-release (the **Latest** workflow): the tag moves to the new
 commit, the notes list the unreleased changes, and Publish uploads the same files, signed the same way, with the
@@ -24,6 +26,7 @@ newest file:
 | Asset | Contents |
 | --- | --- |
 | `brie-x86_64-linux-gnu.tar.gz` | `brie` and `briectl` (mode 0755), the README, the changelog and the licenses, flat (no directory), for glibc 2.28 or newer: `curl -L <url> \| tar xz brie briectl` |
+| `brie-x86_64-linux-gnu.tar.gz.spdx.json` | The archive's SBOM (SPDX 2.3 JSON, by Syft): the crates `brie` and `briectl` are built from |
 | `SHA256SUMS`, `SHA256SUMS.asc` | Checksums of the above and their detached GPG signature |
 
 Dependabot's pull requests are merged by the **Auto-merge** workflow once every required check is green.
