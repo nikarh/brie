@@ -11,7 +11,7 @@ on:
         type: string
         required: true
       version-suffix:
-        description: Appended to the version from Cargo.toml, e.g. -dev+abc1234
+        description: Appended to the version from Cargo.toml, e.g. -dev.205+abc1234
         type: string
         default: ""
   workflow_dispatch:

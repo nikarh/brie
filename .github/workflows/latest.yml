@@ -33,7 +33,8 @@ jobs:
           install_args: git-cliff
       - name: Version suffix
         id: version
-        run: echo "suffix=-dev+${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+        # N counts the commits of main, so a newer build always has a higher version.
+        run: echo "suffix=-dev.$(git rev-list --count HEAD)+${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
       - name: Release notes
         env:
           # git-cliff looks up the pull requests and authors of the commits.
@@ -80,6 +81,6 @@ jobs:
     uses: ./.github/workflows/publish.yml
     with:
       tag: latest
-      # briectl --version says e.g. 0.0.17-dev+abc1234, so a bug report tells the build.
+      # briectl --version says e.g. 0.0.17-dev.205+abc1234, so a bug report tells the build.
       version-suffix: ${{ needs.tag.outputs.version-suffix }}
     secrets: inherit
