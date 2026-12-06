@@ -46,9 +46,19 @@ jobs:
         if: startsWith(env.TAG, 'v')
         run: test "$TAG" = "v$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)"
       - run: rustup toolchain install
+      # As in CI's release archive job, whose cache this is: see there.
+      - name: Build cache key
+        id: zig
+        run: |
+          set -euo pipefail
+          zig=$(sed -nE 's/.*\bzig = "([^"]+)".*/\1/p' mise.toml)
+          zigbuild=$(sed -nE 's/.*cargo-zigbuild"? = "([^"]+)".*/\1/p' mise.toml)
+          [[ -n $zig && -n $zigbuild ]]
+          echo "key=zig$zig-zigbuild$zigbuild" >> "$GITHUB_OUTPUT"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: zig-${{ hashFiles('mise.toml') }}
+          shared-key: package-${{ steps.zig.outputs.key }}-x86_64-gnu-${{ hashFiles('scripts/package.sh') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # Only mise itself: the package task installs zig and cargo-zigbuild (mise.toml).
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
