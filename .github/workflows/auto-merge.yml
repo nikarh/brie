@@ -38,6 +38,7 @@ jobs:
             fmt, lint, tests
             dependency audit
             dependency review
+            release archive
         run: |
           set -euo pipefail
 
