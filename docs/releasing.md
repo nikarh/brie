@@ -7,9 +7,10 @@
    commits, and opens a pull request titled `Release vX.Y.Z` with the release notes as its body.
 2. Review and merge it. The **Release** workflow tags the merge commit and creates the GitHub release with the notes.
    If it didn't run, start it by hand with the merge commit (Actions → Release → Run workflow).
-3. The **Publish** workflow builds `brie` and `briectl` for x86_64 Linux on the oldest Ubuntu runner, 22.04 (so they
-   run with glibc 2.35 or newer), packs them in one archive, writes `SHA256SUMS` and its GPG signature, and uploads
-   everything to the release.
+3. The **Publish** workflow builds `brie` and `briectl` for x86_64 Linux with `mise run package` (zig, for glibc 2.28,
+   so they run on RHEL/Alma/Rocky 8, Debian 10, Ubuntu 18.10 and newer; it fails if a binary needs a newer glibc or
+   any library beyond glibc's), packs them in one archive, writes `SHA256SUMS` and its GPG signature, and uploads
+   everything to the release. CI builds and checks the same archive on every pull request.
 
 Every push to `main` also updates the `latest` pre-release (the **Latest** workflow): the tag moves to the new
 commit, the notes list the unreleased changes, and Publish uploads the same files, signed the same way, with the
@@ -22,7 +23,7 @@ newest file:
 
 | Asset | Contents |
 | --- | --- |
-| `brie-x86_64-linux-gnu.tar.gz` | `brie` and `briectl` (mode 0755), the README, the changelog and the licenses, flat (no directory), for glibc 2.35 or newer: `curl -L <url> \| tar xz brie briectl` |
+| `brie-x86_64-linux-gnu.tar.gz` | `brie` and `briectl` (mode 0755), the README, the changelog and the licenses, flat (no directory), for glibc 2.28 or newer: `curl -L <url> \| tar xz brie briectl` |
 | `SHA256SUMS`, `SHA256SUMS.asc` | Checksums of the above and their detached GPG signature |
 
 Dependabot's pull requests are merged by the **Auto-merge** workflow once every required check is green.

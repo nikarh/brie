@@ -35,3 +35,8 @@ depends = ["ci", "deny"]
 description = "Release build of brie and briectl"
 run = "cargo build --locked --release"
 
+
+[tasks.package]
+description = "The release archive, built with zig for glibc 2.28 or later, in out/"
+tools = { zig = "0.17.1", "github:rust-cross/cargo-zigbuild" = "0.24.1" }
+run = "scripts/package.sh"
