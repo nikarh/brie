@@ -1,0 +1,8 @@
+{
+  "artifacts": [
+    {
+      "name": "wine-tkg-build",
+      "archive_download_url": "https://api.github.com/repos/Frogging-Family/wine-tkg-git/actions/artifacts/15965808210/zip"
+    }
+  ]
+}

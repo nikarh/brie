@@ -187,7 +187,7 @@ impl Downloadable for Library {
                 version,
                 |a| a.name.ends_with(".tar.gz") && !a.name.contains("sniper"),
             ),
-            Library::DxvkGplAsync => gitlab::Client.tree_file(
+            Library::DxvkGplAsync => gitlab::Client::default().tree_file(
                 GitRepo::new("Ph42oN", "dxvk-gplasync"),
                 version,
                 "releases",
@@ -483,7 +483,7 @@ mod test {
     use crate::{library::ensure_library_exists, runtime::ensure_runtime_exists};
 
     #[test]
-    #[ignore = "goes to internet to download stuff, not ideal for CI"]
+    #[ignore = "needs network: downloads every runtime and library from GitHub and GitLab"]
     fn test_download() {
         let version = ReleaseVersion::Latest;
         let cache_dir = Path::new("./.tmp");
@@ -557,5 +557,29 @@ mod test {
         assert!(super::is_nvidia_libs_archive(&old_matching));
         assert!(!super::is_nvidia_libs_archive(&fakedll));
         assert!(!super::is_nvidia_libs_archive(&nvcuda32));
+    }
+
+    #[test]
+    fn nvidia_libs_release_picks_the_regular_archive() {
+        let mut server = mockito::Server::new();
+        server
+            .mock("GET", "/repos/SveSop/nvidia-libs/releases/latest")
+            .with_body_from_file(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/github/nvidia-libs-release-latest.json"
+            ))
+            .create();
+
+        let url = server.url();
+        let release = crate::downloader::github::Client::with_api_url(&url, None)
+            .release(
+                crate::downloader::GitRepo::new("SveSop", "nvidia-libs"),
+                &ReleaseVersion::Latest,
+                super::is_nvidia_libs_archive,
+            )
+            .unwrap();
+
+        assert_eq!(release.version, "v1.0.5");
+        assert_eq!(release.filename, "nvidia-libs-v1.0.5.tar.xz");
     }
 }
