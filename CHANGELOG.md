@@ -3,6 +3,16 @@
 All notable changes to this project are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org).
 
+## [0.0.17] - 2026-12-06
+
+### Features
+
+- Signed release files, and a latest pre-release of main (#60) by @nikarh in #60
+
+### Fixes
+
+- Find dxvk-gplasync releases past the first page; tests no longer use the network (#63) by @nikarh in #63
+
 ## [0.0.16] - 2026-12-04
 ### Details
 #### Changed
