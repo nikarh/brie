@@ -36,6 +36,7 @@ indicatif-log-bridge.workspace = true
 
 [dev-dependencies]
 indicatif-log-bridge.workspace = true
+mockito = "1.7.2"
 simple_logger.workspace = true
 
 [lints]

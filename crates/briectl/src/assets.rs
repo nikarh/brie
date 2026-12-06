@@ -43,17 +43,27 @@ struct AutocompleteResponse {
     id: u32,
 }
 
-fn autocomplete(token: &str, name: &str) -> Result<Option<u32>, Error> {
+/// Where the `SteamGridDB` API is.
+const API_URL: &str = "https://www.steamgriddb.com/api/v2";
+
+/// The `SteamGridDB` API at `api_url` (without a trailing slash), used with `token`.
+#[derive(Clone, Copy)]
+struct SteamGridDb<'a> {
+    api_url: &'a str,
+    token: &'a str,
+}
+
+fn autocomplete(api: SteamGridDb<'_>, name: &str) -> Result<Option<u32>, Error> {
     info!("Finding steamgriddb id for `{name}`");
 
-    let mut url = url::Url::parse("https://www.steamgriddb.com/api/v2/search/autocomplete")?;
+    let mut url = url::Url::parse(&format!("{}/search/autocomplete", api.api_url))?;
     url.path_segments_mut()
         .map_err(|()| Error::InvalidUrl)?
         .push(name);
 
     let res: Container<Vec<AutocompleteResponse>> = ureq()
         .get(url.as_str())
-        .header("Authorization", format!("Bearer {token}"))
+        .header("Authorization", format!("Bearer {}", api.token))
         .call()
         .map_err(Box::new)?
         .body_mut()
@@ -128,17 +138,23 @@ struct ImageResponse {
     width: u32,
 }
 
-fn image(token: &str, kind: ImageKind, id: u32, name: &str) -> Result<Option<Vec<u8>>, Error> {
+fn image(
+    api: SteamGridDb<'_>,
+    kind: ImageKind,
+    id: u32,
+    name: &str,
+) -> Result<Option<Vec<u8>>, Error> {
     info!("Downloading and re-encoding `{kind}` image for {id} ({name})");
 
     let url = format!(
-        "https://www.steamgriddb.com/api/v2/{kind}/game/{id}",
+        "{api_url}/{kind}/game/{id}",
+        api_url = api.api_url,
         kind = kind.path()
     );
 
     let res: Container<Vec<ImageResponse>> = ureq()
         .get(&url)
-        .header("Authorization", format!("Bearer {token}"))
+        .header("Authorization", format!("Bearer {}", api.token))
         .call()
         .map_err(Box::new)?
         .body_mut()
@@ -251,7 +267,7 @@ impl Assets {
 
 fn ensure_steamgriddb_ids(
     assets: &mut CachedAssets,
-    token: &str,
+    api: SteamGridDb<'_>,
     config: &Brie,
 ) -> HashMap<String, u32> {
     info!("Finding missing steamgriddb ids");
@@ -264,7 +280,7 @@ fn ensure_steamgriddb_ids(
         .map(|(k, v)| (k, v.common()))
         .filter(|(k, v)| !assets.ids.contains_key(*k) && v.steamgriddb_id.is_none())
         .filter_map(
-            |(k, v)| match autocomplete(token, v.name.as_ref().unwrap_or(k)) {
+            |(k, v)| match autocomplete(api, v.name.as_ref().unwrap_or(k)) {
                 Ok(Some(id)) => Some((k, Some(id))),
                 Ok(None) => {
                     warn!("No id found for unit {k} in steamgriddb");
@@ -304,7 +320,7 @@ fn ensure_steamgriddb_ids(
 fn ensure_images_exist(
     assets: &mut CachedAssets,
     id_map: &HashMap<String, u32>,
-    token: &str,
+    api: SteamGridDb<'_>,
     cache_dir: &Path,
 ) {
     let _ = std::fs::create_dir_all(cache_dir.join("images"));
@@ -325,7 +341,7 @@ fn ensure_images_exist(
             }
 
             let path = cache_dir.join("images").join(format!("{id}-{kind}"));
-            match image(token, kind, id, name) {
+            match image(api, kind, id, name) {
                 Ok(Some(img)) => {
                     let ext = match image::guess_format(&img) {
                         Ok(ImageFormat::Jpeg) => "jpg",
@@ -361,6 +377,10 @@ fn ensure_images_exist(
 }
 
 pub fn download_all(cache_dir: &Path, config: &Brie) -> Result<Assets, Error> {
+    download_all_from(API_URL, cache_dir, config)
+}
+
+fn download_all_from(api_url: &str, cache_dir: &Path, config: &Brie) -> Result<Assets, Error> {
     info!("Downloading banners and icons from steamgriddb");
     let _ = std::fs::create_dir_all(cache_dir);
 
@@ -382,8 +402,9 @@ pub fn download_all(cache_dir: &Path, config: &Brie) -> Result<Assets, Error> {
         });
     };
 
-    let id_map = ensure_steamgriddb_ids(&mut assets, token, config);
-    ensure_images_exist(&mut assets, &id_map, token, cache_dir);
+    let api = SteamGridDb { api_url, token };
+    let id_map = ensure_steamgriddb_ids(&mut assets, api, config);
+    ensure_images_exist(&mut assets, &id_map, api, cache_dir);
 
     let cached_ids = serde_json::to_vec(&assets)?;
     std::fs::write(&asset_cache, cached_ids)?;
@@ -393,49 +414,164 @@ pub fn download_all(cache_dir: &Path, config: &Brie) -> Result<Assets, Error> {
         images: assets.images,
     })
 }
-
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::{io::Cursor, path::PathBuf};
 
     use brie_cfg::Tokens;
-    use brie_download::mp;
-    use indicatif_log_bridge::LogWrapper;
+    use image::{DynamicImage, ImageFormat, RgbImage};
+    use mockito::{Matcher, Mock, Server, ServerGuard};
 
-    use crate::assets::ImageKind;
+    use super::{autocomplete, download_all_from, image, Error, ImageKind, SteamGridDb};
 
-    use super::{autocomplete, download_all, image};
+    const TOKEN: &str = "token";
 
-    const TOKEN: &str = "82e919fd236407ddbf5012fdb1b13126";
+    const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/steamgriddb");
 
-    #[test]
-    #[ignore = "goes to the internet, fails whenever SteamGridDB does"]
-    pub fn test_autocomplete() {
-        let res = autocomplete(TOKEN, "The witcher 3").unwrap();
-        assert_eq!(res, Some(4265));
+    /// A fixture, with the image URLs in it pointing at `server`.
+    fn fixture(server: &ServerGuard, name: &str) -> String {
+        std::fs::read_to_string(format!("{FIXTURES}/{name}"))
+            .unwrap()
+            .replace("{server}", &server.url())
+    }
+
+    fn encoded(format: ImageFormat) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        DynamicImage::ImageRgb8(RgbImage::new(2, 3))
+            .write_to(&mut Cursor::new(&mut bytes), format)
+            .unwrap();
+        bytes
+    }
+
+    /// A mock of an API call, to be `create`d.
+    fn api_get(server: &mut ServerGuard, path: &str, body: &str) -> Mock {
+        server
+            .mock("GET", path)
+            .match_header("Authorization", format!("Bearer {TOKEN}").as_str())
+            .with_body(body)
+    }
+
+    /// Serves the images of `grids.json` and `icons.json`, and no heroes and logos for game 4265:
+    /// those are expected to be asked for in each of `runs`.
+    fn images(server: &mut ServerGuard, runs: usize) -> Vec<Mock> {
+        let grids = fixture(server, "grids.json");
+        let icons = fixture(server, "icons.json");
+        vec![
+            api_get(server, "/grids/game/4265", &grids).create(),
+            api_get(server, "/icons/game/4265", &icons).create(),
+            api_get(server, "/heroes/game/4265", r#"{"data":[]}"#)
+                .expect(runs)
+                .create(),
+            api_get(server, "/logos/game/4265", r#"{"data":[]}"#)
+                .expect(runs)
+                .create(),
+            // The 600 pixels wide grid, as a JPEG to be converted.
+            server
+                .mock("GET", "/grid/4904f82c12cecf6ec070fe77d7e913ce.png")
+                .with_body(encoded(ImageFormat::Jpeg))
+                .create(),
+            server
+                .mock("GET", "/grid/aa5e3e8ba7df0128c51ba66783119d40.png")
+                .expect(0)
+                .create(),
+            // Icons are taken from the thumbnail.
+            server
+                .mock("GET", "/icon_thumb/b9a8f4af85454f7c56c06f0a39e7ec23.png")
+                .with_body(encoded(ImageFormat::Png))
+                .create(),
+        ]
     }
 
     #[test]
-    #[ignore = "goes to the internet and is not byte-stable"]
-    pub fn test_banners() {
-        let res = image(TOKEN, ImageKind::Grid, 4265, "game")
-            .unwrap()
-            .unwrap();
-        assert_eq!(res, std::fs::read("tests/grid.png").unwrap());
-        let res = image(TOKEN, ImageKind::Icon, 4265, "game")
-            .unwrap()
-            .unwrap();
-        assert_eq!(res, std::fs::read("tests/icon.png").unwrap());
+    fn autocomplete_takes_the_first_match() {
+        let mut server = Server::new();
+        let body = fixture(&server, "autocomplete.json");
+        let found = api_get(&mut server, "/search/autocomplete/The%20Witcher%203", &body).create();
+        let none = api_get(
+            &mut server,
+            "/search/autocomplete/Nothing",
+            r#"{"success":true,"data":[]}"#,
+        )
+        .create();
+
+        let url = server.url();
+        let api = SteamGridDb {
+            api_url: &url,
+            token: TOKEN,
+        };
+        assert_eq!(autocomplete(api, "The Witcher 3").unwrap(), Some(4265));
+        assert_eq!(autocomplete(api, "Nothing").unwrap(), None);
+
+        found.assert();
+        none.assert();
     }
 
     #[test]
-    pub fn test_download_all() {
-        let log = simple_logger::SimpleLogger::new()
-            .with_level(log::LevelFilter::Info)
-            .env();
-        LogWrapper::new(mp().clone(), log).try_init().unwrap();
+    fn autocomplete_http_error() {
+        let mut server = Server::new();
+        server
+            .mock("GET", Matcher::Any)
+            .with_status(401)
+            .with_body(r#"{"success":false,"errors":["Unauthorized"]}"#)
+            .create();
 
-        let cache_dir = Path::new(".tmp/cache");
+        let url = server.url();
+        let api = SteamGridDb {
+            api_url: &url,
+            token: TOKEN,
+        };
+        let err = autocomplete(api, "The Witcher 3").unwrap_err();
+        assert!(matches!(err, Error::Http(_)), "{err:?}");
+    }
+
+    #[test]
+    fn images_are_selected_and_converted() {
+        let mut server = Server::new();
+        let mocks = images(&mut server, 1);
+
+        let url = server.url();
+        let api = SteamGridDb {
+            api_url: &url,
+            token: TOKEN,
+        };
+
+        let grid = image(api, ImageKind::Grid, 4265, "game").unwrap().unwrap();
+        assert_eq!(image::guess_format(&grid).unwrap(), ImageFormat::Png);
+        let icon = image(api, ImageKind::Icon, 4265, "game").unwrap().unwrap();
+        assert_eq!(image::guess_format(&icon).unwrap(), ImageFormat::Png);
+        assert!(image(api, ImageKind::Hero, 4265, "game").unwrap().is_none());
+        assert!(image(api, ImageKind::Logo, 4265, "game").unwrap().is_none());
+
+        for mock in mocks {
+            mock.assert();
+        }
+    }
+
+    struct TestDir(PathBuf);
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn download_all_finds_ids_and_caches_images() {
+        let mut server = Server::new();
+        let body = fixture(&server, "autocomplete.json");
+        let witcher =
+            api_get(&mut server, "/search/autocomplete/The%20Witcher%203", &body).create();
+        let unknown = api_get(
+            &mut server,
+            "/search/autocomplete/unknown",
+            r#"{"success":true,"data":[]}"#,
+        )
+        .create();
+        let images = images(&mut server, 2);
+
+        let cache_dir = TestDir(
+            std::env::temp_dir().join(format!("briectl-assets-test-{}", std::process::id())),
+        );
         let config = brie_cfg::Brie {
             tokens: Some(Tokens {
                 steamgriddb: Some(TOKEN.to_owned()),
@@ -452,22 +588,34 @@ mod tests {
                     }),
                 ),
                 (
-                    "outerwilds".to_owned(),
-                    brie_cfg::Unit::Wine(brie_cfg::WineUnit {
-                        common: brie_cfg::UnitCommon {
-                            name: Some("The Witcher 3".to_owned()),
-                            ..Default::default()
-                        },
-                        ..brie_cfg::WineUnit::default()
-                    }),
+                    "unknown".to_owned(),
+                    brie_cfg::Unit::Wine(brie_cfg::WineUnit::default()),
                 ),
             ]
             .into(),
             paths: brie_cfg::Paths::default(),
         };
 
-        download_all(cache_dir, &config).unwrap();
+        let url = server.url();
+        let assets = download_all_from(&url, &cache_dir.0, &config).unwrap();
 
-        // FIXME add actual assertions
+        assert!(assets.get("unknown", ImageKind::Grid).is_none());
+        let grid = assets.get("witcher3", ImageKind::Grid).unwrap();
+        assert_eq!(grid, cache_dir.0.join("images").join("4265-grid.png"));
+        assert!(grid.exists());
+        assert!(assets.get("witcher3", ImageKind::Icon).unwrap().exists());
+        assert!(assets.get("witcher3", ImageKind::Hero).is_none());
+        assert!(cache_dir.0.join("assets.json").exists());
+
+        // Found ids and downloaded images are cached: a second run asks only for the images that
+        // were missing.
+        let again = download_all_from(&url, &cache_dir.0, &config).unwrap();
+        assert_eq!(again.get("witcher3", ImageKind::Grid), Some(grid));
+
+        witcher.assert();
+        unknown.assert();
+        for mock in images {
+            mock.assert();
+        }
     }
 }
