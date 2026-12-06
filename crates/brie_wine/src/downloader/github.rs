@@ -34,14 +34,40 @@ struct GhArtifacts {
     artifacts: Vec<GhAsset>,
 }
 
+/// Where the GitHub REST API is.
+pub const API_URL: &str = "https://api.github.com";
+
 pub struct Client<'a> {
+    /// Base URL of the REST API, without a trailing slash.
+    api_url: &'a str,
     /// GitHub PAT
     token: Option<&'a str>,
 }
 
 impl<'a> Client<'a> {
     pub fn new(token: Option<&'a str>) -> Self {
-        Self { token }
+        Self::with_api_url(API_URL, token)
+    }
+
+    pub fn with_api_url(api_url: &'a str, token: Option<&'a str>) -> Self {
+        Self { api_url, token }
+    }
+
+    fn get_json<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, Error> {
+        let url = format!("{}{path}", self.api_url);
+        info!("Getting {url}");
+
+        let mut req = ureq().get(&url).header("Accept", ACCEPT_HEADER);
+        if let Some(token) = self.token {
+            req = req.header("Authorization", format!("Bearer {token}"));
+        }
+
+        Ok(req
+            .call()
+            .map_err(Box::new)?
+            .body_mut()
+            .read_json()
+            .map_err(Box::new)?)
     }
 
     pub fn release(
@@ -50,28 +76,11 @@ impl<'a> Client<'a> {
         version: &ReleaseVersion,
         matcher: impl Fn(&GhAsset) -> bool,
     ) -> Result<Release, Error> {
-        let url = match version {
-            ReleaseVersion::Latest => {
-                format!("https://api.github.com/repos/{repo}/releases/latest")
-            }
-            ReleaseVersion::Tag(tag) => {
-                format!("https://api.github.com/repos/{repo}/releases/tags/{tag}")
-            }
-        };
-
-        info!("Downloading {version:?} release metadata from {url}");
-
-        let mut req = ureq().get(&url).header("Accept", ACCEPT_HEADER);
-        if let Some(token) = self.token {
-            req = req.header("Authorization", format!("Bearer {token}"));
-        }
-
-        let release: GhRelease = req
-            .call()
-            .map_err(Box::new)?
-            .body_mut()
-            .read_json()
-            .map_err(Box::new)?;
+        info!("Getting {version:?} release metadata of {repo}");
+        let release: GhRelease = self.get_json(&match version {
+            ReleaseVersion::Latest => format!("/repos/{repo}/releases/latest"),
+            ReleaseVersion::Tag(tag) => format!("/repos/{repo}/releases/tags/{tag}"),
+        })?;
 
         let asset = release
             .assets
@@ -95,19 +104,10 @@ impl<'a> Client<'a> {
     ) -> Result<Release, Error> {
         let run_id = match version {
             ReleaseVersion::Latest => {
-                let url = format!("https://api.github.com/repos/{repo}/actions/workflows/{workflow_id}/runs?status=success&per_page=1");
-                info!("Getting workflow run data from {url}");
-                let mut req = ureq().get(&url).header("Accept", ACCEPT_HEADER);
-                if let Some(token) = self.token {
-                    req = req.header("Authorization", format!("Bearer {token}"));
-                }
-
-                let response: GhWorkflowRuns = req
-                    .call()
-                    .map_err(Box::new)?
-                    .body_mut()
-                    .read_json()
-                    .map_err(Box::new)?;
+                info!("Getting the latest successful run of workflow {workflow_id} of {repo}");
+                let response: GhWorkflowRuns = self.get_json(&format!(
+                    "/repos/{repo}/actions/workflows/{workflow_id}/runs?status=success&per_page=1"
+                ))?;
                 let id = response
                     .workflow_runs
                     .first()
@@ -119,21 +119,9 @@ impl<'a> Client<'a> {
             ReleaseVersion::Tag(tag) => tag.clone(),
         };
 
-        // Get the workflow run
-        let url = format!("https://api.github.com/repos/{repo}/actions/runs/{run_id}/artifacts");
-
-        info!("Downloading {run_id:?} workflow run metadata from {url}");
-        let mut req = ureq().get(&url).header("Accept", ACCEPT_HEADER);
-        if let Some(token) = self.token {
-            req = req.header("Authorization", format!("Bearer {token}"));
-        }
-
-        let response: GhArtifacts = req
-            .call()
-            .map_err(Box::new)?
-            .body_mut()
-            .read_json()
-            .map_err(Box::new)?;
+        info!("Getting artifacts of workflow run {run_id} of {repo}");
+        let response: GhArtifacts =
+            self.get_json(&format!("/repos/{repo}/actions/runs/{run_id}/artifacts"))?;
 
         let asset = response
             .artifacts
@@ -156,52 +144,236 @@ pub fn with_suffix(suffix: &str) -> impl Fn(&GhAsset) -> bool + '_ {
 
 #[cfg(test)]
 mod test {
-    use brie_cfg::{ReleaseVersion, Tokens};
+    use brie_cfg::ReleaseVersion;
+    use mockito::{Matcher, Server};
 
-    use crate::{
-        downloader::{
-            github::{with_suffix, Client},
-            GitRepo,
-        },
-        library::{Downloadable, WineTkg},
+    use super::{with_suffix, Client, ACCEPT_HEADER};
+    use crate::downloader::{Error, GitRepo};
+
+    const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/github");
+
+    fn fixture(name: &str) -> String {
+        format!("{FIXTURES}/{name}")
+    }
+
+    const VKD3D: GitRepo<'static> = GitRepo {
+        owner: "HansKristian-Work",
+        repo: "vkd3d-proton",
+    };
+
+    const TKG: GitRepo<'static> = GitRepo {
+        owner: "Frogging-Family",
+        repo: "wine-tkg-git",
     };
 
     #[test]
-    fn download_vkd3d() {
-        let client = Client::new(None);
-        let repo = GitRepo::new("HansKristian-Work", "vkd3d-proton");
+    fn release_latest_and_by_tag() {
+        let mut server = Server::new();
+        let latest = server
+            .mock(
+                "GET",
+                "/repos/HansKristian-Work/vkd3d-proton/releases/latest",
+            )
+            .match_header("Accept", ACCEPT_HEADER)
+            .match_header("Authorization", Matcher::Missing)
+            .with_body_from_file(fixture("vkd3d-proton-release-latest.json"))
+            .create();
+        let tagged = server
+            .mock(
+                "GET",
+                "/repos/HansKristian-Work/vkd3d-proton/releases/tags/v2.9",
+            )
+            .with_body_from_file(fixture("vkd3d-proton-release-v2.9.json"))
+            .create();
+
+        let url = server.url();
+        let client = Client::with_api_url(&url, None);
         let matcher = || with_suffix(".tar.zst");
 
-        let latest = client
-            .release(repo, &ReleaseVersion::Latest, matcher())
+        let release = client
+            .release(VKD3D, &ReleaseVersion::Latest, matcher())
             .unwrap();
-        let older = client
-            .release(repo, &ReleaseVersion::Tag("v2.9".into()), matcher())
+        assert_eq!(release.version, "v3.2");
+        assert_eq!(release.filename, "vkd3d-proton-3.2.tar.zst");
+        assert_eq!(
+            release.url,
+            "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.2/vkd3d-proton-3.2.tar.zst"
+        );
+
+        let release = client
+            .release(VKD3D, &ReleaseVersion::Tag("v2.9".into()), matcher())
             .unwrap();
+        assert_eq!(release.version, "v2.9");
+        assert_eq!(release.filename, "vkd3d-proton-2.9.tar.zst");
 
-        assert_ne!(latest.version, "v2.9");
-        assert!(latest.url.starts_with("https"));
-
-        assert_eq!(older.version, "v2.9");
-        assert!(older.url.starts_with("https"));
+        latest.assert();
+        tagged.assert();
     }
 
     #[test]
-    fn download_tkg() {
-        let latest = WineTkg
-            .get_meta(&Tokens::default(), &ReleaseVersion::Latest)
+    fn release_sends_the_token() {
+        let mut server = Server::new();
+        let mock = server
+            .mock(
+                "GET",
+                "/repos/HansKristian-Work/vkd3d-proton/releases/latest",
+            )
+            .match_header("Authorization", "Bearer secret")
+            .with_body_from_file(fixture("vkd3d-proton-release-latest.json"))
+            .create();
+
+        Client::with_api_url(&server.url(), Some("secret"))
+            .release(VKD3D, &ReleaseVersion::Latest, with_suffix(".tar.zst"))
             .unwrap();
-        // Workflow artifacts expire, so an older run can't be pinned here.
-        let pinned = WineTkg
-            .get_meta(
-                &Tokens::default(),
-                &ReleaseVersion::Tag(latest.version.clone()),
+
+        mock.assert();
+    }
+
+    #[test]
+    fn release_without_a_matching_asset() {
+        let mut server = Server::new();
+        server
+            .mock(
+                "GET",
+                "/repos/HansKristian-Work/vkd3d-proton/releases/latest",
+            )
+            .with_body_from_file(fixture("vkd3d-proton-release-latest.json"))
+            .create();
+
+        let err = Client::with_api_url(&server.url(), None)
+            .release(VKD3D, &ReleaseVersion::Latest, with_suffix(".zip"))
+            .unwrap_err();
+
+        assert!(matches!(err, Error::NoMatchingAsset), "{err:?}");
+    }
+
+    #[test]
+    fn release_http_errors() {
+        let mut server = Server::new();
+        server
+            .mock(
+                "GET",
+                "/repos/HansKristian-Work/vkd3d-proton/releases/tags/v0.0",
+            )
+            .with_status(404)
+            .with_body(r#"{"message":"Not Found","status":"404"}"#)
+            .create();
+        server
+            .mock(
+                "GET",
+                "/repos/HansKristian-Work/vkd3d-proton/releases/latest",
+            )
+            .with_status(403)
+            .with_header("x-ratelimit-remaining", "0")
+            .with_body(r#"{"message":"API rate limit exceeded","status":"403"}"#)
+            .create();
+
+        let url = server.url();
+        let client = Client::with_api_url(&url, None);
+
+        let not_found = client
+            .release(VKD3D, &ReleaseVersion::Tag("v0.0".into()), |_| true)
+            .unwrap_err();
+        assert!(matches!(not_found, Error::ReleaseGet(_)), "{not_found:?}");
+
+        let rate_limited = client
+            .release(VKD3D, &ReleaseVersion::Latest, |_| true)
+            .unwrap_err();
+        assert!(
+            matches!(rate_limited, Error::ReleaseGet(_)),
+            "{rate_limited:?}"
+        );
+    }
+
+    #[test]
+    fn workflow_artifact_of_the_latest_successful_run() {
+        let mut server = Server::new();
+        let runs = server
+            .mock(
+                "GET",
+                "/repos/Frogging-Family/wine-tkg-git/actions/workflows/11219483/runs",
+            )
+            .match_query(Matcher::AllOf(vec![
+                Matcher::UrlEncoded("status".into(), "success".into()),
+                Matcher::UrlEncoded("per_page".into(), "1".into()),
+            ]))
+            .with_body_from_file(fixture("wine-tkg-workflow-runs.json"))
+            .create();
+        let artifacts = server
+            .mock(
+                "GET",
+                "/repos/Frogging-Family/wine-tkg-git/actions/runs/47595404570/artifacts",
+            )
+            .with_body_from_file(fixture("wine-tkg-run-artifacts.json"))
+            .create();
+
+        let release = Client::with_api_url(&server.url(), None)
+            .workflow_artifact(
+                TKG,
+                &ReleaseVersion::Latest,
+                11_219_483,
+                with_suffix("wine-tkg-build"),
             )
             .unwrap();
 
-        assert!(latest.url.starts_with("https"));
+        assert_eq!(release.version, "47595404570");
+        assert_eq!(release.filename, "wine-tkg-build");
+        assert_eq!(
+            release.url,
+            "https://api.github.com/repos/Frogging-Family/wine-tkg-git/actions/artifacts/15965808210/zip"
+        );
 
-        assert_eq!(pinned.version, latest.version);
-        assert!(pinned.url.starts_with("https"));
+        runs.assert();
+        artifacts.assert();
+    }
+
+    #[test]
+    fn workflow_artifact_of_a_pinned_run() {
+        let mut server = Server::new();
+        let runs = server
+            .mock("GET", Matcher::Regex("/actions/workflows/".into()))
+            .expect(0)
+            .create();
+        let artifacts = server
+            .mock(
+                "GET",
+                "/repos/Frogging-Family/wine-tkg-git/actions/runs/47595404570/artifacts",
+            )
+            .with_body_from_file(fixture("wine-tkg-run-artifacts.json"))
+            .create();
+
+        let release = Client::with_api_url(&server.url(), None)
+            .workflow_artifact(
+                TKG,
+                &ReleaseVersion::Tag("47595404570".into()),
+                11_219_483,
+                with_suffix("wine-tkg-build"),
+            )
+            .unwrap();
+
+        assert_eq!(release.version, "47595404570");
+        assert_eq!(release.filename, "wine-tkg-build");
+
+        runs.assert();
+        artifacts.assert();
+    }
+
+    #[test]
+    fn workflow_without_successful_runs() {
+        let mut server = Server::new();
+        server
+            .mock(
+                "GET",
+                "/repos/Frogging-Family/wine-tkg-git/actions/workflows/11219483/runs",
+            )
+            .match_query(Matcher::Any)
+            .with_body(r#"{"workflow_runs":[]}"#)
+            .create();
+
+        let err = Client::with_api_url(&server.url(), None)
+            .workflow_artifact(TKG, &ReleaseVersion::Latest, 11_219_483, |_| true)
+            .unwrap_err();
+
+        assert!(matches!(err, Error::NoMatchingAsset), "{err:?}");
     }
 }
