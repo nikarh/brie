@@ -88,6 +88,30 @@ tar -xzf brie-x86_64-linux-gnu.tar.gz brie briectl
 The signing key is "brie releases", `6719C1E008AC99DBA9F4E2889D7564BBC3144932`. Releases up to 0.0.16 have the version
 in the file name and aren't signed.
 
+### Verifying
+
+The archive is built by the Publish workflow, which signs a
+[provenance attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations) of it (which
+workflow built it, from which commit) and one of its SBOM (releases up to 0.0.17 have neither, nor an SBOM file). The
+GitHub CLI checks them:
+
+```sh
+# Built from this repository by its workflow:
+gh attestation verify brie-x86_64-linux-gnu.tar.gz --repo nikarh/brie
+# The signed SBOM:
+gh attestation verify brie-x86_64-linux-gnu.tar.gz --repo nikarh/brie \
+  --predicate-type https://spdx.dev/Document/v2.3 --format json --jq '.[].verificationResult.statement.predicate'
+```
+
+`brie` and `briectl` themselves list the crates they are built from
+([cargo-auditable](https://github.com/rust-secure-code/cargo-auditable)), so scanners read them from the executables
+without the SBOM: `cargo audit bin briectl`, `syft briectl`, `trivy rootfs .`, `grype briectl`. To list what the SBOM
+holds:
+
+```sh
+jq -r '.packages[] | "\(.name) \(.versionInfo)"' brie-x86_64-linux-gnu.tar.gz.spdx.json
+```
+
 ## Paths
 
 Brie uses [xdg] to determine where configuration and relevant data are stored.

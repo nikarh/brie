@@ -78,6 +78,11 @@ jobs:
   publish:
     name: Publish
     needs: tag
+    # Publish attests the release files: a called workflow gets no more permissions than these.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/publish.yml
     with:
       tag: latest

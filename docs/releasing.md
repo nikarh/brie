@@ -10,7 +10,8 @@
 3. The **Publish** workflow builds `brie` and `briectl` for x86_64 Linux with `mise run package` (zig, for glibc 2.28,
    so they run on RHEL/Alma/Rocky 8, Debian 10, Ubuntu 18.10 and newer; it fails if a binary needs a newer glibc or
    any library beyond glibc's; cargo-auditable embeds the list of crates in each binary), packs them in one archive,
-   writes the archive's SBOM with Syft, `SHA256SUMS` and its GPG signature, and uploads everything to the release.
+   writes the archive's SBOM with Syft, signs GitHub attestations of the archive's provenance and SBOM, writes
+   `SHA256SUMS` and its GPG signature, and uploads everything to the release.
    CI builds and checks the same archive on every pull request.
 
 Every push to `main` also updates the `latest` pre-release (the **Latest** workflow): the tag moves to the new
