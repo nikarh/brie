@@ -37,7 +37,7 @@ impl<'a> Client<'a> {
         version_extractor: impl for<'b> Fn(&'b str) -> Option<&'b str>,
     ) -> Result<Release, Error> {
         let url = format!(
-            "{base_url}/api/v4/projects/{repo}/repository/tree?path={tree_path}",
+            "{base_url}/api/v4/projects/{repo}/repository/tree?path={tree_path}&per_page=100",
             base_url = self.base_url,
             repo = format!("{repo}").replace('/', "%2F"),
             tree_path = tree_path.replace('/', "%2F")
@@ -45,13 +45,33 @@ impl<'a> Client<'a> {
 
         info!("Downloading {version:?} release metadata from {url}");
 
-        let mut releases: Vec<GlFile> = ureq()
-            .get(&url)
-            .call()
-            .map_err(Box::new)?
-            .body_mut()
-            .read_json()
-            .map_err(Box::new)?;
+        // The listing is paginated: follow `x-next-page` until it is empty.
+        let mut releases: Vec<GlFile> = Vec::new();
+        let mut page = String::from("1");
+        loop {
+            let mut response = ureq()
+                .get(&format!("{url}&page={page}"))
+                .call()
+                .map_err(Box::new)?;
+            let next = response
+                .headers()
+                .get("x-next-page")
+                .and_then(|h| h.to_str().ok())
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            releases.extend(
+                response
+                    .body_mut()
+                    .read_json::<Vec<GlFile>>()
+                    .map_err(Box::new)?,
+            );
+
+            if next.is_empty() {
+                break;
+            }
+            page = next;
+        }
 
         let release = match version {
             ReleaseVersion::Latest => {
@@ -117,33 +137,43 @@ mod test {
         filename_version("dxvk-gplasync-", ".tar.gz")
     }
 
-    fn tree(server: &mut ServerGuard) -> mockito::Mock {
-        server
-            .mock(
-                "GET",
-                "/api/v4/projects/Ph42oN%2Fdxvk-gplasync/repository/tree",
-            )
-            .match_query(Matcher::UrlEncoded("path".into(), "releases".into()))
-            .with_body_from_file(format!("{FIXTURES}/dxvk-gplasync-tree-page-1.json"))
-            .create()
+    /// The listing in two pages, like GitLab serves it, each expected `hits` times.
+    fn tree(server: &mut ServerGuard, hits: usize) -> [mockito::Mock; 2] {
+        let mut page = |page: &str, next: &str| {
+            server
+                .mock(
+                    "GET",
+                    "/api/v4/projects/Ph42oN%2Fdxvk-gplasync/repository/tree",
+                )
+                .match_query(Matcher::AllOf(vec![
+                    Matcher::UrlEncoded("path".into(), "releases".into()),
+                    Matcher::UrlEncoded("page".into(), page.into()),
+                ]))
+                .with_header("x-page", page)
+                .with_header("x-next-page", next)
+                .with_body_from_file(format!("{FIXTURES}/dxvk-gplasync-tree-page-{page}.json"))
+                .expect(hits)
+                .create()
+        };
+        [page("1", "2"), page("2", "")]
     }
 
     #[test]
     fn latest_and_by_tag() {
         let mut server = Server::new();
-        let mock = tree(&mut server).expect(2);
+        let pages = tree(&mut server, 2);
         let url = server.url();
         let client = Client::with_base_url(&url);
 
         let latest = client
             .tree_file(REPO, &ReleaseVersion::Latest, "releases", extractor())
             .unwrap();
-        assert_eq!(latest.version, "v2.6.2-1");
-        assert_eq!(latest.filename, "dxvk-gplasync-v2.6.2-1.tar.gz");
+        assert_eq!(latest.version, "v3.1.1-1");
+        assert_eq!(latest.filename, "dxvk-gplasync-v3.1.1-1.tar.gz");
         assert_eq!(
             latest.url,
             format!(
-                "{}/Ph42oN/dxvk-gplasync/-/raw/main/releases/dxvk-gplasync-v2.6.2-1.tar.gz?ref_type=heads&inline=false",
+                "{}/Ph42oN/dxvk-gplasync/-/raw/main/releases/dxvk-gplasync-v3.1.1-1.tar.gz?ref_type=heads&inline=false",
                 server.url()
             )
         );
@@ -159,13 +189,15 @@ mod test {
         assert_eq!(older.version, "v2.1-3");
         assert_eq!(older.filename, "dxvk-gplasync-v2.1-3.tar.gz");
 
-        mock.assert();
+        for page in pages {
+            page.assert();
+        }
     }
 
     #[test]
     fn unknown_tag() {
         let mut server = Server::new();
-        tree(&mut server);
+        tree(&mut server, 1);
 
         let err = Client::with_base_url(&server.url())
             .tree_file(
