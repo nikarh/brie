@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# The release archive, out/brie-x86_64-linux-gnu.tar.gz: brie and briectl linked against glibc, built with zig for
+# The release archive, out/brie-x86_64-linux-gnu.tar.gz, and its SBOM, out/brie-x86_64-linux-gnu.tar.gz.spdx.json:
+# brie and briectl linked against glibc, built with zig for
 # glibc 2.28 or later (RHEL/Alma/Rocky 8, Debian 10, Ubuntu 18.10 and newer), whatever the build machine's glibc is.
 # Checks that neither binary needs a newer glibc symbol or any library beyond glibc's own, so that one from the build
 # machine can't creep in. Each binary carries the list of crates it was built from (cargo-auditable's .dep-v0
-# section), which `cargo audit bin`, Syft, Trivy and Grype read.
+# section), which `cargo audit bin`, Syft, Trivy and Grype read; the SBOM is Syft's reading of them.
 #
-# Needs zig, cargo-zigbuild and cargo-auditable (mise run package installs them).
+# Needs zig, cargo-zigbuild, cargo-auditable and syft (mise run package installs them), and jq.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LC_ALL=C
@@ -51,3 +52,12 @@ tar --owner=0 --group=0 --numeric-owner --sort=name --mtime="@$(git log -1 --for
   -cf - brie briectl CHANGELOG.md LICENSE-APACHE LICENSE-MIT README.md \
   | gzip -9n > out/brie-x86_64-linux-gnu.tar.gz
 tar -tvzf out/brie-x86_64-linux-gnu.tar.gz
+
+# Syft reads the crates of both executables in the archive. The document has a timestamp and a random namespace, so it
+# differs from build to build (the archive doesn't).
+sbom=out/brie-x86_64-linux-gnu.tar.gz.spdx.json
+SYFT_CHECK_FOR_APP_UPDATE=false syft scan -q out/brie-x86_64-linux-gnu.tar.gz -o "spdx-json=${sbom}"
+for crate in brie briectl; do
+  jq -e --arg crate "${crate}" '[.packages[] | select(.name == $crate)] | length == 1' "${sbom}" > /dev/null \
+    || fail "${sbom}" "doesn't list the ${crate} crate"
+done

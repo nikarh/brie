@@ -73,6 +73,7 @@ commits on `main`, at commit `abc1234`). To install:
 curl -L https://github.com/nikarh/brie/releases/latest/download/brie-x86_64-linux-gnu.tar.gz | tar xz brie briectl
 ```
 
+Next to it, `brie-x86_64-linux-gnu.tar.gz.spdx.json` is its SBOM (SPDX): the crates both executables are built from.
 `SHA256SUMS.asc` signs the checksums of the files. To verify the archive first:
 
 ```sh
