@@ -65,8 +65,8 @@ The project provides two CLI tools.
 ## Installing
 
 Every [release](https://github.com/nikarh/brie/releases) has `brie-x86_64-linux-gnu.tar.gz`, with `brie`, `briectl`,
-the README, the changelog and the licenses at its top level. They are built for x86_64 Linux on Ubuntu 22.04 and need
-glibc 2.35 or newer. The `latest` pre-release has the newest build of `main` (its version is `X.Y.Z-dev.N+abc1234`: N
+the README, the changelog and the licenses at its top level. They are built for x86_64 Linux and need glibc 2.28 or
+newer (RHEL/Alma/Rocky 8, Debian 10, Ubuntu 18.10 and newer), and no other library. The `latest` pre-release has the newest build of `main` (its version is `X.Y.Z-dev.N+abc1234`: N
 commits on `main`, at commit `abc1234`). To install:
 
 ```sh

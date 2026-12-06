@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# The release archive, out/brie-x86_64-linux-gnu.tar.gz: brie and briectl linked against glibc, built with zig for
+# glibc 2.28 or later (RHEL/Alma/Rocky 8, Debian 10, Ubuntu 18.10 and newer), whatever the build machine's glibc is.
+# Checks that neither binary needs a newer glibc symbol or any library beyond glibc's own, so that one from the build
+# machine can't creep in.
+#
+# Needs zig and cargo-zigbuild (mise run package installs them).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export LC_ALL=C
+glibc=2.28
+target=x86_64-unknown-linux-gnu
+# glibc's own libraries (older glibc keeps libpthread, libdl and librt apart from libc) and its loader.
+libraries=(libc.so.6 libm.so.6 libpthread.so.0 libdl.so.2 librt.so.1 ld-linux-x86-64.so.2)
+
+fail() {
+  echo "$1: $2" >&2
+  exit 1
+}
+
+rustup target add "${target}" > /dev/null
+# The suffix sets the oldest glibc the binaries run with.
+cargo zigbuild --locked --release --target "${target}.${glibc}"
+bin=target/${target}/release
+
+for binary in "${bin}/brie" "${bin}/briectl"; do
+  mapfile -t libs < <(readelf -dW "${binary}" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p')
+  printf '%s\n' "${libs[@]}" | grep -qxF libc.so.6 || fail "${binary}" "not linked against glibc"
+  for lib in "${libs[@]}"; do
+    printf '%s\n' "${libraries[@]}" | grep -qxF "${lib}" || fail "${binary}" "needs ${lib}, which isn't glibc's"
+  done
+  newest=$(objdump -T "${binary}" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
+  [[ $(printf '%s\n' "${newest}" "${glibc}" | sort -V | tail -n 1) == "${glibc}" ]] \
+    || fail "${binary}" "needs glibc ${newest}, newer than ${glibc}"
+  echo "${binary}: ${libs[*]}, glibc ${newest}"
+done
+"${bin}/briectl" --version
+
+# A flat archive (no directory): `curl -L <url> | tar xz brie briectl` takes the two executables alone. Owners, order,
+# times and gzip's header are fixed, so the same commit gives the same bytes.
+stage=target/archive
+rm -rf "${stage}"
+mkdir -p "${stage}" out
+install -m 0755 "${bin}/brie" "${bin}/briectl" "${stage}/"
+install -m 0644 LICENSE-MIT LICENSE-APACHE CHANGELOG.md README.md "${stage}/"
+tar --owner=0 --group=0 --numeric-owner --sort=name --mtime="@$(git log -1 --format=%ct)" -C "${stage}" \
+  -cf - brie briectl CHANGELOG.md LICENSE-APACHE LICENSE-MIT README.md \
+  | gzip -9n > out/brie-x86_64-linux-gnu.tar.gz
+tar -tvzf out/brie-x86_64-linux-gnu.tar.gz
