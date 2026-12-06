@@ -7,20 +7,22 @@
    commits, and opens a pull request titled `Release vX.Y.Z` with the release notes as its body.
 2. Review and merge it. The **Release** workflow tags the merge commit and creates the GitHub release with the notes.
    If it didn't run, start it by hand with the merge commit (Actions → Release → Run workflow).
-3. The **Publish** workflow builds `brie` and `briectl` for x86_64 Linux on the oldest Ubuntu runner (so they run with
-   glibc 2.35 or newer), writes `SHA256SUMS` and its GPG signature, and uploads everything to the release.
+3. The **Publish** workflow builds `brie` and `briectl` for x86_64 Linux on the oldest Ubuntu runner, 22.04 (so they
+   run with glibc 2.35 or newer), packs them in one archive, writes `SHA256SUMS` and its GPG signature, and uploads
+   everything to the release.
 
 Every push to `main` also updates the `latest` pre-release (the **Latest** workflow): the tag moves to the new
 commit, the notes list the unreleased changes, and Publish uploads the same files, signed the same way, with the
-version marked as a build of main (`briectl --version` says `0.0.17-dev+abc1234`, from `BRIE_VERSION_SUFFIX`). The
-pre-release is never marked as GitHub's latest release, so `releases/latest` keeps pointing at the newest `vX.Y.Z`.
+version marked as a build of main: `briectl --version` says `0.0.17-dev.205+abc1234`, the number of commits on main
+and the commit (from `BRIE_VERSION_SUFFIX`), so a newer build always has a higher version. The pre-release is never
+marked as GitHub's latest release, so `releases/latest` keeps pointing at the newest `vX.Y.Z`.
 
 Asset names never change, so `https://github.com/nikarh/brie/releases/latest/download/<name>` always points at the
 newest file:
 
 | Asset | Contents |
 | --- | --- |
-| `brie-x86_64-unknown-linux-gnu.tar.gz` | `brie`, `briectl`, the README, the changelog and the licenses |
+| `brie-x86_64-linux-gnu.tar.gz` | `brie` and `briectl` (mode 0755), the README, the changelog and the licenses, flat (no directory), for glibc 2.35 or newer: `curl -L <url> \| tar xz brie briectl` |
 | `SHA256SUMS`, `SHA256SUMS.asc` | Checksums of the above and their detached GPG signature |
 
 Dependabot's pull requests are merged by the **Auto-merge** workflow once every required check is green.

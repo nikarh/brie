@@ -64,17 +64,24 @@ The project provides two CLI tools.
 
 ## Installing
 
-Every [release](https://github.com/nikarh/brie/releases) has `brie-x86_64-unknown-linux-gnu.tar.gz`, with `brie`,
-`briectl`, the README, the changelog and the licenses, built for x86_64 Linux with glibc 2.35 or newer. The `latest`
-pre-release has the newest build of `main`. `SHA256SUMS.asc` signs the checksums of the files:
+Every [release](https://github.com/nikarh/brie/releases) has `brie-x86_64-linux-gnu.tar.gz`, with `brie`, `briectl`,
+the README, the changelog and the licenses at its top level. They are built for x86_64 Linux on Ubuntu 22.04 and need
+glibc 2.35 or newer. The `latest` pre-release has the newest build of `main` (its version is `X.Y.Z-dev.N+abc1234`: N
+commits on `main`, at commit `abc1234`). To install:
+
+```sh
+curl -L https://github.com/nikarh/brie/releases/latest/download/brie-x86_64-linux-gnu.tar.gz | tar xz brie briectl
+```
+
+`SHA256SUMS.asc` signs the checksums of the files. To verify the archive first:
 
 ```sh
 base=https://github.com/nikarh/brie/releases/latest/download
-curl -fL -O "$base/brie-x86_64-unknown-linux-gnu.tar.gz" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
+curl -fL -O "$base/brie-x86_64-linux-gnu.tar.gz" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
 curl -fL https://raw.githubusercontent.com/nikarh/brie/main/docs/signing-key.asc | gpg --import
 gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf brie-x86_64-unknown-linux-gnu.tar.gz brie briectl
+tar -xzf brie-x86_64-linux-gnu.tar.gz brie briectl
 ```
 
 The signing key is "brie releases", `6719C1E008AC99DBA9F4E2889D7564BBC3144932`. Releases up to 0.0.16 have the version

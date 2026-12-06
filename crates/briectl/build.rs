@@ -1,4 +1,5 @@
-//! Sets `BRIE_VERSION`: the package version plus `BRIE_VERSION_SUFFIX`, e.g. `-dev+abc1234` for builds of main.
+//! Sets `BRIE_VERSION`: the package version plus `BRIE_VERSION_SUFFIX`, e.g. `-dev.205+abc1234` for builds of main
+//! (205 commits on main, at abc1234).
 
 fn main() {
     println!("cargo::rerun-if-env-changed=BRIE_VERSION_SUFFIX");
