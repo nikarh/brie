@@ -65,7 +65,7 @@ jobs:
           shared-key: package-${{ steps.zig.outputs.key }}-x86_64-gnu-${{ hashFiles('scripts/package.sh') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Only mise itself: the package task installs zig and cargo-zigbuild (mise.toml).
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install: false
       - name: Build
