@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bumps the workspace version in Cargo.toml and prints the new one.
 #
-#   scripts/bump-version.sh patch|minor|major|X.Y.Z
+#   scripts/bump-version.sh patch|minor|major|current|X.Y.Z   (current: the version as it is, for a first release)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,6 +11,7 @@ case "${1:?usage: bump-version.sh patch|minor|major|X.Y.Z}" in
   patch) next="$major.$minor.$((patch + 1))" ;;
   minor) next="$major.$((minor + 1)).0" ;;
   major) next="$((major + 1)).0.0" ;;
+  current) next=$current ;;
   *.*.*) next=$1 ;;
   *) echo "unknown bump $1" >&2 && exit 1 ;;
 esac

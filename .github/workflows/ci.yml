@@ -70,4 +70,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          persist-credentials: false
+      # cargo-deny's release binary, at the version mise.toml pins (the same as `mise run deny`), checksum verified.
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: cargo-deny
+      # Licenses, advisories, banned crates and sources, of every feature's dependencies.
+      - run: cargo deny --all-features check

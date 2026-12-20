@@ -1,8 +1,8 @@
 name: Release
 
-# Tags a merged release PR and creates its GitHub release; Publish then builds, signs and uploads the files.
-# Runs from main rather than on the release PR being closed, since the `release` environment only allows deployments
-# from the main and release branches.
+# Tags a merged release PR, creates its GitHub release, then runs Publish (builds, signs and uploads the files). The tag
+# and the release are made with GITHUB_TOKEN, whose events start no workflows, so Publish is called from here rather
+# than started by the release being published.
 on:
   push:
     branches:
@@ -15,53 +15,68 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 env:
   COMMIT: ${{ inputs.commit || github.sha }}
 
 jobs:
   create-release:
+    name: Create the release
     runs-on: ubuntu-24.04
-    environment: release
+    timeout-minutes: 5
     if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release v')
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      tag: ${{ steps.pr.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Find the release PR
         id: pr
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          pr=$(gh api "repos/${{ github.repository }}/commits/$COMMIT/pulls" \
+          set -euo pipefail
+          pr=$(gh api "repos/$GH_REPO/commits/$COMMIT/pulls" \
             --jq '[.[] | select(.merged_at != null and any(.labels[]; .name == "release"))][0]')
           if [[ -z "$pr" || "$pr" == "null" ]]; then
             echo "::error::$COMMIT is not a merged release PR"
             exit 1
           fi
           title=$(jq -r .title <<<"$pr")
+          tag=$(awk '{print $2}' <<<"$title")
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "title=$title" >> "$GITHUB_OUTPUT"
-          echo "tag=$(awk '{print $2}' <<<"$title")" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           jq -r '.body // ""' <<<"$pr" > "$RUNNER_TEMP/body.md"
-      - name: Generate GitHub token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        id: generate-token
-        with:
-          client-id: ${{ secrets.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-      - name: Checkout Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Push a new tag
-        uses: mathieudutour/github-tag-action@af99e60ce8132224b8e6ebab5023449fe256ed46 # v7.0.0
-        with:
-          github_token: ${{ steps.generate-token.outputs.token }}
-          commit_sha: ${{ env.COMMIT }}
-          custom_tag: ${{ steps.pr.outputs.tag }}
-          tag_prefix: ""
-      # Published with the app token so the Publish workflow runs.
-      - name: Create a GitHub release
-        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
-        with:
-          tag: ${{ steps.pr.outputs.tag }}
-          commit: ${{ env.COMMIT }}
-          name: ${{ steps.pr.outputs.title }}
-          bodyFile: ${{ runner.temp }}/body.md
-          token: ${{ steps.generate-token.outputs.token }}
+      - name: Tag the commit and create the GitHub release
+        env:
+          TAG: ${{ steps.pr.outputs.tag }}
+          TITLE: ${{ steps.pr.outputs.title }}
+        # Run again after a failure, what is there already is kept.
+        run: |
+          set -euo pipefail
+          if tagged=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null); then
+            if [[ $tagged != "$COMMIT" ]]; then
+              echo "::error::$TAG exists already, at $tagged"
+              exit 1
+            fi
+          else
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$COMMIT" > /dev/null
+          fi
+          gh release view "$TAG" > /dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --title "$TITLE" --notes-file "$RUNNER_TEMP/body.md"
+
+  publish:
+    name: Publish
+    needs: create-release
+    # A called workflow gets no more permissions than these.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ needs.create-release.outputs.tag }}
+    secrets: inherit

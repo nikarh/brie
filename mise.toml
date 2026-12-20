@@ -20,7 +20,7 @@ run = "cargo test --locked --workspace"
 
 [tasks.deny]
 description = "Audit dependencies: advisories, licenses, duplicates, sources"
-run = "cargo deny check"
+run = "cargo deny --all-features check"
 
 [tasks.ci]
 description = "What CI's check job runs: lint, tests, and that every action is pinned and allowed"
