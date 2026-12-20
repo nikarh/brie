@@ -1,11 +1,13 @@
 name: Create a release PR
 
-# Bumps the workspace version in Cargo.toml, adds the release to CHANGELOG.md and opens a "Release vX.Y.Z" pull request with the release
-# notes. Merging it releases (the Release workflow).
+# Bumps the workspace version in Cargo.toml, adds the release to CHANGELOG.md and opens a "Release vX.Y.Z" pull request
+# with the release notes. Merging it releases (the Release workflow).
+#
+# Two jobs, so that the tools and a token that can write never meet: prepare runs cargo and git-cliff with a read-only
+# token and hands over the changed files; pull-request runs nothing but git and gh, on those files alone.
 
 permissions:
-  pull-requests: write
-  contents: write
+  contents: read
 
 on:
   workflow_dispatch:
@@ -17,23 +19,25 @@ on:
           - patch
           - minor
           - major
+          # The version Cargo.toml has, as it is: for the first release.
+          - current
+
+concurrency:
+  group: release-pr
+  cancel-in-progress: false
 
 jobs:
-  release-pr:
+  prepare:
+    name: Prepare
     runs-on: ubuntu-24.04
-    environment: release
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
     steps:
-      - name: Generate GitHub token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        id: generate-token
-        with:
-          client-id: ${{ secrets.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          token: ${{ steps.generate-token.outputs.token }}
+          persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: git-cliff
@@ -43,18 +47,91 @@ jobs:
         run: echo "version=$(scripts/bump-version.sh ${{ inputs.version }})" >> "$GITHUB_OUTPUT"
       - name: Update changelog
         env:
-          GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
+          # git-cliff looks up the pull requests and authors of the commits.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
+          mkdir "$RUNNER_TEMP/release"
           # Prepended: the entries of releases before v0.0.17 were written with another configuration.
           git cliff --tag "v${{ steps.bump.outputs.version }}" --unreleased --prepend CHANGELOG.md
-          git cliff --tag "v${{ steps.bump.outputs.version }}" --unreleased --strip all -o "$RUNNER_TEMP/notes.md"
-      - name: Create Pull Request
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+          git cliff --tag "v${{ steps.bump.outputs.version }}" --unreleased --strip all -o "$RUNNER_TEMP/release/notes.md"
+          cp Cargo.toml Cargo.lock CHANGELOG.md "$RUNNER_TEMP/release/"
+          git diff --stat
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          token: ${{ steps.generate-token.outputs.token }}
-          title: Release v${{ steps.bump.outputs.version }}
-          commit-message: Release v${{ steps.bump.outputs.version }}
-          body-path: ${{ runner.temp }}/notes.md
-          branch: release
-          labels: release
-          delete-branch: true
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 1
+
+  pull-request:
+    name: Pull request
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      # To approve the pull request's checks (below).
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - name: Commit the release to the release branch
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # A run started before the last release was merged would propose it again.
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" > /dev/null 2>&1; then
+            echo "::error::v$VERSION is released already: run this again from the current main"
+            exit 1
+          fi
+          cp "$RUNNER_TEMP"/release/{Cargo.toml,Cargo.lock,CHANGELOG.md} .
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c release
+          git commit -m "Release v$VERSION" -- Cargo.toml Cargo.lock CHANGELOG.md
+          git show --stat HEAD
+          # The branch belongs to this workflow: an earlier release PR's commit is replaced.
+          git push --force origin release
+      - name: Open the pull request, or update the open one
+        id: pr
+        run: |
+          set -euo pipefail
+          title="Release v$VERSION"
+          notes="$RUNNER_TEMP/release/notes.md"
+          number=$(gh pr list --head release --state open --json number --jq '.[0].number // empty')
+          if [[ -n $number ]]; then
+            gh pr edit "$number" --title "$title" --body-file "$notes" --add-label release
+          else
+            gh pr create --base main --head release --title "$title" --body-file "$notes" --label release
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # A pull request opened with GITHUB_TOKEN gets its pull_request checks, but they wait for an approval, as an
+      # outside contributor's would. They are approved here: only the runs of the commit pushed above.
+      - name: Approve its checks
+        env:
+          SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          set -euo pipefail
+          waiting() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SHA&event=pull_request&status=action_required" \
+              --jq '.workflow_runs[].id'
+          }
+          # The runs appear a few seconds after the push; give the last of them a moment too.
+          for _ in $(seq 30); do [[ -n "$(waiting)" ]] && break; sleep 5; done
+          sleep 10
+          ids=$(waiting)
+          if [[ -z "$ids" ]]; then
+            echo "::warning::No checks of the pull request wait for approval."
+            exit 0
+          fi
+          for id in $ids; do
+            echo "Approving run $id"
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/approve" > /dev/null
+          done
