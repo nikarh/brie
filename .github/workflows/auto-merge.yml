@@ -88,6 +88,7 @@ jobs:
             if gh pr merge "$number" --squash --match-head-commit "$sha"; then
               # Merges made with GITHUB_TOKEN don't trigger push workflows.
               gh workflow run ci.yml --ref main
+              gh workflow run latest.yml --ref main
             else
               echo "::warning::Failed to merge PR #$number"
             fi
